@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA 轉錄翻譯 DNA Translation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#071a17;color:#e6f4f1}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:1.7rem}.sub{color:#93b8b0;margin:6px 0;line-height:1.6}
+main{max-width:1080px;margin:auto;padding:12px 16px 24px;display:grid;gap:14px}
+@media(min-width:900px){main{grid-template-columns:1.25fr 1fr}}
+.card{background:#0d2a25;border:1px solid #1d4a41;border-radius:16px;padding:16px}
+button,select,input,textarea{font:inherit}button{background:#134e45;color:#e6f4f1;border:1px solid #2a7a6a;border-radius:999px;padding:8px 14px;cursor:pointer}
+button:hover,button.on{background:#0d9488;color:#fff}
+textarea{width:100%;min-height:92px;background:#06120f;color:#a7f3d0;border:1px solid #2a7a6a;border-radius:12px;padding:12px;font-family:ui-monospace,monospace;letter-spacing:2px;text-transform:uppercase}
+input,select{background:#06120f;color:#e6f4f1;border:1px solid #2a7a6a;border-radius:8px;padding:7px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.muted{color:#93b8b0;font-size:.92rem;line-height:1.65}.mono{font-family:ui-monospace,monospace;word-break:break-all;letter-spacing:1.5px;line-height:1.9}
+.seqbox{background:#06120f;border:1px solid #1d4a41;border-radius:12px;padding:12px}
+.codon{display:inline-block;margin:2px;padding:4px 6px;border-radius:8px;background:#123c35;text-align:center}
+.codon small{display:block;color:#93b8b0}.codon.start{background:#14532d;outline:2px solid #22c55e}.codon.stop{background:#7f1d1d;outline:2px solid #ef4444}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.stat{background:#06120f;border:1px solid #1d4a41;border-radius:12px;padding:10px}.stat b{font-size:1.2rem;display:block}
+table{border-collapse:collapse;width:100%;font-size:.78rem}td,th{border:1px solid #1d4a41;padding:4px 2px;text-align:center}
+td.used{background:#0d9488;color:#fff;font-weight:700}td.stopc{background:#450a0a}td.startc{background:#052e16}
+#mutResult{background:#082f2a;border:1px solid #2a7a6a;border-radius:12px;padding:12px;line-height:1.7;min-height:72px}
+.aa{display:inline-block;margin:2px;padding:3px 7px;border-radius:999px;background:#134e45;font-size:.88rem}
+footer{max-width:1080px;margin:auto;padding:0 16px 28px;color:#6f948c;font-size:.85rem;line-height:1.6}
+.err{color:#fca5a5}
+</style></head><body>
+<header><h1>🧬 DNA 轉錄與翻譯</h1><p class="sub">輸入 DNA 編碼股（5′→3′），即時轉錄為 mRNA 並翻譯成胺基酸序列；試試突變工具，看沉默／錯義／無義／移碼突變的差別。</p></header>
+<main>
+<section class="card">
+<div class="row" id="presets"></div>
+<label for="dna">DNA 編碼股序列（A / T / C / G）</label>
+<textarea id="dna" spellcheck="false"></textarea>
+<p id="err" class="err"></p>
+<div class="row"><button id="randomBtn">🎲 隨機基因</button>
+<label>長度 <input id="randLen" type="number" min="30" max="300" step="3" value="90" style="width:76px"> bp</label>
+<label><input type="checkbox" id="randORF" checked> 含起始／終止密碼子</label></div>
+<div class="stats">
+<div class="stat">長度<b id="len">–</b><span class="muted">bp</span></div>
+<div class="stat">GC 含量<b id="gc">–</b><span class="muted">G+C 比例</span></div>
+<div class="stat">起始密碼子 ATG<b id="starts">–</b><span class="muted">位置（1 起算）</span></div>
+<div class="stat">終止密碼子<b id="stops">–</b><span class="muted">TAA / TAG / TGA 位置</span></div>
+</div>
+<h3>模板股（3′→5′，互補）</h3><div class="seqbox mono" id="template"></div>
+<h3>mRNA（轉錄：T→U）</h3><div class="seqbox mono" id="mrna"></div>
+<h3>密碼子 → 胺基酸（翻譯，閱讀框 1）</h3><div class="seqbox" id="codons"></div>
+<h3>胺基酸序列</h3><div class="seqbox"><div class="mono" id="protein"></div><div id="aaList" style="margin-top:8px"></div></div>
+<p class="muted" id="props"></p>
+</section>
+<aside class="card">
+<h2 style="margin-top:0">突變實驗室</h2>
+<p class="muted">以目前序列為「原始型」，套用一個突變並比較蛋白質。位置以 1 起算。</p>
+<div class="row"><label>位置 <input id="mutPos" type="number" min="1" value="10" style="width:80px"></label>
+<label>鹼基 <select id="mutBase"><option>A</option><option>T</option><option>C</option><option>G</option></select></label></div>
+<div class="row"><button data-mut="point">點突變（取代）</button><button data-mut="insert">插入</button><button data-mut="delete">刪除</button></div>
+<div id="mutResult">尚未套用突變。提示：把某個密碼子的第三個鹼基換掉，常是沉默突變；把密碼子變成 TAA 則是無義突變。</div>
+<div class="row"><button id="applyMut" disabled>將突變序列套用到編輯器</button></div>
+<h3>密碼子表（mRNA）</h3><p class="muted">綠色＝目前序列用到的密碼子。標準遺傳密碼。</p>
+<div id="codonTable"></div>
+</aside>
+</main>
+<footer>免責聲明：本頁為教育／資訊用途的靜態工具，使用標準遺傳密碼與示範序列（預設序列為教學範例，非完整真實基因），結果不應作為醫療、遺傳諮詢或研究決策依據。真實基因表現還涉及剪接、調控與修飾等過程，本頁未模擬。所有運算皆在本機完成，不上傳序列。</footer>
+<script>
+"use strict";
+/* Standard genetic code: codon (mRNA) -> [1-letter, 3-letter, zh name, property] */
+var AA={
+ F:["Phe","苯丙胺酸","疏水"],L:["Leu","白胺酸","疏水"],I:["Ile","異白胺酸","疏水"],M:["Met","甲硫胺酸","疏水·起始"],
+ V:["Val","纈胺酸","疏水"],S:["Ser","絲胺酸","極性"],P:["Pro","脯胺酸","疏水"],T:["Thr","蘇胺酸","極性"],
+ A:["Ala","丙胺酸","疏水"],Y:["Tyr","酪胺酸","極性"],H:["His","組胺酸","鹼性"],Q:["Gln","麩醯胺酸","極性"],
+ N:["Asn","天門冬醯胺酸","極性"],K:["Lys","離胺酸","鹼性"],D:["Asp","天門冬胺酸","酸性"],E:["Glu","麩胺酸","酸性"],
+ C:["Cys","半胱胺酸","極性"],W:["Trp","色胺酸","疏水"],R:["Arg","精胺酸","鹼性"],G:["Gly","甘胺酸","疏水"],
+ "*":["Stop","終止","終止密碼子"]};
+var BASES=["U","C","A","G"];
+var CODE_STRING="FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG"; /* U,C,A,G order */
+var CODON_TABLE={};
+BASES.forEach(function(b1,i){BASES.forEach(function(b2,j){BASES.forEach(function(b3,k){
+ CODON_TABLE[b1+b2+b3]=CODE_STRING[i*16+j*4+k];});});});
+var PRESETS=[
+{id:"demo",name:"示範基因",seq:"ATGGCTTACGGTAAACGTGAATTTGGTCATGACAAACTGGAAGTTCGTAAATAA",
+ note:"教學範例：ATG 起始、TAA 終止。"},
+{id:"insulin",name:"胰島素片段（示範）",seq:"ATGGCCCTGTGGATGCGCCTCCTGCCCCTGCTGGCGCTGCTGGCCCTCTGGGGACCTGACCCAGCCGCAGCCTTTGTGAACCAACACCTGTGCGGCTCACACCTGGTGGAAGCTCTCTACCTAGTGTGCGGGGAACGAGGCTTCTTCTACACACCCAAGACCTAG",
+ note:"示範片段，約略取自人類胰島素前驅物編碼區概念，非臨床參考序列。"},
+{id:"gfp",name:"GFP 片段（示範）",seq:"ATGGTGAGCAAGGGCGAGGAGCTGTTCACCGGGGTGGTGCCCATCCTGGTCGAGCTGGACGGCGACGTAAACGGCCACAAGTTCAGCGTGTCCGGCGAGGGCGAGGGCGATGCCACCTACGGCAAGCTGACCCTGAAGTTCATCTGCACCACCGGCAAGCTGCCCGTGCCCTGGCCCACCCTCGTGACCACCCTGACCTACGGCGTGCAGTGCTTCAGCCGCTACCCCGACCACATGAAGCAGCACGACTTCTTCAAGTCCGCCATGCCCGAAGGCTACGTCCAGGAGCGCACCATCTTCTTCAAGGACGACGGCAACTACAAGACCCGCGCCGAGGTGAAGTTCGAGGGCGACACCCTGGTGAACCGCATCGAGCTGAAGGGCATCGACTTCAAGGAGGACGGCAACATCCTGGGGCACAAGCTGGAGTACAACTACAACAGCCACAACGTCTATATCATGGCCGACAAGCAGAAGAACGGCATCAAGGTGAACTTCAAGATCCGCCACAACATCGAGGACGGCAGCGTGCAGCTCGCCGACCACTACCAGCAGAACACCCCCATCGGCGACGGCCCCGTGCTGCTGCCCGACAACCACTACCTGAGCACCCAGTCCGCCCTGAGCAAAGACCCCAACGAGAAGCGCGATCACATGGTCCTGCTGGAGTTCGTGACCGCCGCCGGGATCACTCTCGGCATGGACGAGCTGTACAAGTAA",
+ note:"綠色螢光蛋白（EGFP）編碼區示範序列。"},
+{id:"short",name:"短肽練習",seq:"ATGTGGTACTAA",note:"Met–Trp–Tyr–Stop，適合手算練習。"}
+];
+var state={seq:"",mutated:null,mutation:null};
+function $(id){return document.getElementById(id);}
+function clean(s){return String(s||"").toUpperCase().replace(/[\s0-9]/g,"");}
+function validate(s){var bad=s.split("").filter(function(c){return"ATCG".indexOf(c)<0;});
+ return{ok:bad.length===0&&s.length>0,invalid:bad};}
+function complement(s){var m={A:"T",T:"A",C:"G",G:"C"};return s.split("").map(function(c){return m[c]||"?";}).join("");}
+function transcribe(dna){return clean(dna).replace(/T/g,"U");}
+function codonsOf(dna){var m=transcribe(dna),out=[];for(var i=0;i+3<=m.length;i+=3)out.push(m.slice(i,i+3));return out;}
+function translate(dna){
+ return codonsOf(dna).map(function(c){return CODON_TABLE[c]||"?";}).join("");
+}
+function gcContent(dna){var s=clean(dna);if(!s.length)return 0;
+ return s.split("").filter(function(c){return c==="G"||c==="C";}).length/s.length;}
+function findCodons(dna,targets){var s=clean(dna),out=[];
+ for(var i=0;i+3<=s.length;i+=3)if(targets.indexOf(s.slice(i,i+3))>=0)out.push(i+1);return out;}
+function proteinInfo(dna){
+ var prot=translate(dna),counts={hydrophobic:0,polar:0,acidic:0,basic:0,stop:0};
+ prot.split("").forEach(function(a){var p=AA[a]?AA[a][2]:"";
+   if(a==="*")counts.stop++;else if(p.indexOf("疏水")>=0)counts.hydrophobic++;
+   else if(p==="極性")counts.polar++;else if(p==="酸性")counts.acidic++;else if(p==="鹼性")counts.basic++;});
+ return{protein:prot,length:prot.replace(/\*/g,"").length,counts:counts};
+}
+function mutate(seq,type,pos,base){
+ var s=clean(seq);pos=Math.max(1,Math.min(type==="insert"?s.length+1:s.length,pos));
+ base=(base||"A").toUpperCase();
+ if(type==="point")return s.slice(0,pos-1)+base+s.slice(pos);
+ if(type==="insert")return s.slice(0,pos-1)+base+s.slice(pos-1);
+ if(type==="delete")return s.slice(0,pos-1)+s.slice(pos);
+ throw new Error("unknown mutation type: "+type);
+}
+function classifyMutation(orig,mut,type){
+ var p1=translate(orig),p2=translate(mut);
+ if(type==="insert"||type==="delete"){
+   var delta=mut.length-orig.length;
+   if(delta%3!==0)return{kind:"frameshift",label:"移碼突變（frameshift）",proteinBefore:p1,proteinAfter:p2,
+     detail:"插入／刪除 "+Math.abs(delta)+" 個鹼基（非 3 的倍數），突變點之後所有密碼子閱讀框全部錯位，胺基酸序列大幅改變，常提前出現終止密碼子。"};
+   return{kind:"inframe-indel",label:"框內插入／刪除（in-frame indel）",proteinBefore:p1,proteinAfter:p2,
+     detail:"長度變化為 3 的倍數，閱讀框保留，僅增減胺基酸。"};
+ }
+ if(p1===p2)return{kind:"silent",label:"沉默突變（silent）",proteinBefore:p1,proteinAfter:p2,
+   detail:"DNA 改變但密碼子仍編碼同一胺基酸（遺傳密碼的簡併性），蛋白質序列不變。"};
+ /* first differing residue */
+ var i=0;while(i<Math.min(p1.length,p2.length)&&p1[i]===p2[i])i++;
+ if(p2[i]==="*"&&p1[i]!=="*")return{kind:"nonsense",label:"無義突變（nonsense）",proteinBefore:p1,proteinAfter:p2,
+   detail:"第 "+(i+1)+" 個密碼子變成終止密碼子，蛋白質提前截短。"};
+ if(p1[i]==="*"&&p2[i]!=="*")return{kind:"stop-loss",label:"終止密碼子喪失（stop-loss）",proteinBefore:p1,proteinAfter:p2,
+   detail:"原本的終止密碼子被改變，翻譯會繼續延長。"};
+ return{kind:"missense",label:"錯義突變（missense）",proteinBefore:p1,proteinAfter:p2,
+   detail:"第 "+(i+1)+" 個胺基酸由 "+(AA[p1[i]]?AA[p1[i]][1]:"?")+"（"+p1[i]+"）變成 "+(AA[p2[i]]?AA[p2[i]][1]:"?")+"（"+p2[i]+"）。"};
+}
+function randomGene(len,withORF){
+ len=Math.max(3,Math.round((len||90)/3)*3);
+ var stops=["TAA","TAG","TGA"],s="",i;
+ for(i=0;i<len;i++)s+="ATCG"[Math.floor(Math.random()*4)];
+ if(withORF){
+   s="ATG"+s.slice(3,len-3)+stops[Math.floor(Math.random()*3)];
+   /* remove internal in-frame stops by flipping middle base */
+   var arr=s.split("");
+   for(i=3;i<len-3;i+=3){var c=arr.slice(i,i+3).join("");
+     if(stops.indexOf(c)>=0)arr[i+1]="C";}
+   s=arr.join("");
+ }
+ return s;
+}
+function render(){
+ var raw=$("dna").value,s=clean(raw);state.seq=s;
+ var v=validate(s);
+ $("err").textContent=!s?"請輸入序列。":v.ok?"":"⚠️ 含無效字元："+v.invalid.join(" ")+"（僅接受 A/T/C/G）";
+ $("len").textContent=s.length;
+ $("gc").textContent=(gcContent(s)*100).toFixed(1)+"%";
+ var starts=findCodons(s,["ATG"]),stops=findCodons(s,["TAA","TAG","TGA"]);
+ $("starts").textContent=starts.length?starts.join(", "):"無";
+ $("stops").textContent=stops.length?stops.join(", "):"無";
+ $("template").textContent=complement(s)||"—";
+ $("mrna").textContent=transcribe(s)||"—";
+ var cs=codonsOf(s),used={};
+ $("codons").innerHTML=cs.map(function(c,i){used[c]=1;var a=CODON_TABLE[c]||"?";
+   var cls=c==="AUG"?" start":a==="*"?" stop":"";
+   return '<span class="codon'+cls+'">'+c+"<small>"+(AA[a]?AA[a][0]:"?")+" "+(AA[a]?AA[a][1]:"")+"</small></span>";}).join("")||"—";
+ var info=proteinInfo(s);
+ $("protein").textContent=info.protein||"—";
+ $("aaList").innerHTML=info.protein.split("").map(function(a){
+   return '<span class="aa">'+a+" "+(AA[a]?AA[a][1]:"?")+"</span>";}).join("");
+ var c=info.counts;
+ $("props").textContent="胺基酸（不含終止）"+info.length+" 個：疏水 "+c.hydrophobic+"、極性 "+c.polar+
+   "、酸性 "+c.acidic+"、鹼性 "+c.basic+"、終止密碼子 "+c.stop+" 個。"+
+   (s.length%3?" 注意：序列長度不是 3 的倍數，最後 "+(s.length%3)+" 個鹼基不構成完整密碼子。":"");
+ /* codon table highlight */
+ Array.prototype.forEach.call(document.querySelectorAll("#codonTable td[data-codon]"),function(td){
+   td.classList.toggle("used",!!used[td.dataset.codon]);});
+ return s;
+}
+function setSequence(s){$("dna").value=clean(s);state.mutated=null;$("applyMut").disabled=true;return render();}
+function buildCodonTable(){
+ var html="<table><tr><th></th>"+BASES.map(function(b){return"<th>"+b+"</th>";}).join("")+"</tr>";
+ BASES.forEach(function(b1){html+="<tr><th>"+b1+"</th>";
+   BASES.forEach(function(b2){html+="<td>";
+     BASES.forEach(function(b3){var c=b1+b2+b3,a=CODON_TABLE[c];
+       html+='<div><span data-codon-cell="'+c+'">'+c+"</span> "+a+"</div>";});
+     html+="</td>";});
+   html+="</tr>";});
+ html+="</table>";
+ /* simpler: rebuild as flat grid cells for highlight */
+ var cells=Object.keys(CODON_TABLE).sort().map(function(c){var a=CODON_TABLE[c];
+   return '<td data-codon="'+c+'" class="'+(a==="*"?"stopc":c==="AUG"?"startc":"")+'" title="'+(AA[a]?AA[a][1]:"")+'">'+c+"<br>"+a+"</td>";});
+ var rows="";for(var i=0;i<cells.length;i+=8)rows+="<tr>"+cells.slice(i,i+8).join("")+"</tr>";
+ $("codonTable").innerHTML="<table>"+rows+"</table>";
+}
+function runMutation(type){
+ var pos=+$("mutPos").value||1,base=$("mutBase").value;
+ var mut=mutate(state.seq,type,pos,base);
+ var r=classifyMutation(state.seq,mut,type);
+ state.mutated=mut;state.mutation={type:type,pos:pos,base:base,result:r};
+ $("mutResult").innerHTML="<b>"+r.label+"</b><br>"+r.detail+
+  "<br>原始蛋白：<span class='mono'>"+r.proteinBefore+"</span>"+
+  "<br>突變蛋白：<span class='mono'>"+r.proteinAfter+"</span>"+
+  "<br><span class='muted'>突變後 DNA（"+mut.length+" bp）：</span><br><span class='mono'>"+mut+"</span>";
+ $("applyMut").disabled=false;
+ return r;
+}
+PRESETS.forEach(function(p){var b=document.createElement("button");b.textContent=p.name;b.title=p.note;
+ b.addEventListener("click",function(){setSequence(p.seq);
+   Array.prototype.forEach.call(document.querySelectorAll("#presets button"),function(x){x.classList.toggle("on",x===b);});});
+ $("presets").appendChild(b);});
+$("dna").addEventListener("input",render);
+$("randomBtn").addEventListener("click",function(){setSequence(randomGene(+$("randLen").value,$("randORF").checked));});
+Array.prototype.forEach.call(document.querySelectorAll("[data-mut]"),function(b){
+ b.addEventListener("click",function(){runMutation(b.dataset.mut);});});
+$("applyMut").addEventListener("click",function(){if(state.mutated)setSequence(state.mutated);});
+buildCodonTable();setSequence(PRESETS[0].seq);
+window.__app={CODON_TABLE:CODON_TABLE,AA:AA,PRESETS:PRESETS,state:state,clean:clean,validate:validate,
+ complement:complement,transcribe:transcribe,translate:translate,codonsOf:codonsOf,gcContent:gcContent,
+ findCodons:findCodons,proteinInfo:proteinInfo,mutate:mutate,classifyMutation:classifyMutation,
+ randomGene:randomGene,setSequence:setSequence,render:render,runMutation:runMutation};
+</script></body></html>
